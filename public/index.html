@@ -206,24 +206,43 @@ function speak(text, lang) {
   speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text);
   const code = codeFor(lang); if (code) u.lang = code; speechSynthesis.speak(u);
 }
+function audioFilename(blob) {
+  const mimeType = blob.type.split(';')[0].toLowerCase();
+  const extension = {
+    'audio/webm': 'webm', 'audio/mp4': 'mp4', 'audio/ogg': 'ogg',
+    'audio/mpeg': 'mp3', 'audio/mpga': 'mpga', 'audio/wav': 'wav',
+    'audio/x-wav': 'wav', 'audio/flac': 'flac', 'audio/aac': 'aac'
+  }[mimeType];
+  if (!extension) throw new Error('This browser recorded an unsupported audio format. Try updating your browser.');
+  return `voice.${extension}`;
+}
 function makeRecorder(button, onBlob) {
   let rec = null, chunks = [];
   button.addEventListener('click', async () => {
     if (rec && rec.state === 'recording') return rec.stop();
+    let stream;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      chunks = []; rec = new MediaRecorder(stream);
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('Microphone recording requires HTTPS and a browser with microphone support.');
+      if (!window.MediaRecorder) throw new Error('Audio recording is not supported in this browser.');
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      chunks = [];
+      const mimeType = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm']
+        .find(type => MediaRecorder.isTypeSupported?.(type));
+      rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       rec.ondataavailable = e => e.data.size && chunks.push(e.data);
-      rec.onstop = () => {
+      rec.onstop = async () => {
         stream.getTracks().forEach(t => t.stop());
         button.classList.remove('pulse', 'rec');
-        const blob = new Blob(chunks, { type: 'audio/webm' });
+        const recordedType = rec.mimeType || chunks.find(c => c.type)?.type;
+        if (!recordedType) return toast('Your browser did not provide a supported audio format.');
+        const blob = new Blob(chunks, { type: recordedType });
         if (blob.size > 25 * 1024 * 1024) return toast('Recording exceeds 25 MB.');
         if (blob.size < 500) return toast('Recording too short.');
-        onBlob(blob);
+        try { await onBlob(blob); } catch (e) { toast(e.message || 'Could not send recording.'); }
       };
       rec.start(); button.classList.add('pulse', 'rec');
     } catch (e) {
+      stream?.getTracks().forEach(t => t.stop());
       toast(e.name === 'NotAllowedError' || e.name === 'SecurityError' ? '🎤 Microphone permission denied. Allow it in your browser settings.' : 'Could not start recording: ' + e.message);
     }
   });
@@ -339,7 +358,7 @@ $('imgBtn').onclick = () => $('imgFile').click();
 $('imgFile').onchange = e => { if (e.target.files[0]) sendImage(e.target.files[0]); e.target.value = ''; };
 $('msgInput').addEventListener('paste', e => { const f = pastedImage(e); if (f) { e.preventDefault(); sendImage(f); } });
 makeRecorder($('micBtn'), async blob => {
-  const fd = new FormData(); fd.append('audio', blob, 'voice.webm'); fd.append('sessionCode', S.code); fd.append('senderId', socket.id);
+  const fd = new FormData(); fd.append('audio', blob, audioFilename(blob)); fd.append('sessionCode', S.code); fd.append('senderId', socket.id);
   toast('Transcribing…', 'info');
   try { await api('/api/voice-message', { method: 'POST', body: fd }); } catch {}
 });
@@ -360,7 +379,7 @@ $('soloIn').addEventListener('input', debounce(soloTranslate, 900));
 $('soloCopy').onclick = () => navigator.clipboard.writeText($('soloOut').textContent).then(() => toast('Copied', 'ok'), () => toast('Copy failed'));
 $('soloListen').onclick = () => speak($('soloOut').textContent, soloTarget());
 makeRecorder($('soloMic'), async blob => {
-  const fd = new FormData(); fd.append('audio', blob, 'voice.webm'); fd.append('targetLang', soloTarget());
+  const fd = new FormData(); fd.append('audio', blob, audioFilename(blob)); fd.append('targetLang', soloTarget());
   toast('Transcribing…', 'info');
   try { const d = await api('/api/voice-message', { method: 'POST', body: fd }); $('soloIn').value = d.originalText; $('soloOut').textContent = d.translatedText; } catch {}
 });
