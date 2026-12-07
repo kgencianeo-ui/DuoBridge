@@ -1,6 +1,12 @@
 # DuoBridge Translate
 
-## Deploy on a VPS with Docker
+## Open the app
+
+Visit [DuoBridge Translate](https://duobridge-translate.onrender.com/). The GitHub Pages URL redirects here.
+
+The app runs on Render's free service, which may sleep after inactivity and take about a minute to wake up. Both people should use the same app URL and create a fresh invite code. Invite codes are temporary and can stop working after a server restart or when everyone leaves the session.
+
+## Optional: deploy on a VPS with Docker
 
 This deployment runs the Node.js app behind Caddy. Caddy provides HTTPS and proxies Socket.IO/WebSocket traffic to the app.
 
