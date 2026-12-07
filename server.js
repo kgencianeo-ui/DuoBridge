@@ -23,6 +23,17 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 const audioUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
+const audioExtensions = {
+  'audio/webm': 'webm',
+  'audio/mp4': 'mp4',
+  'audio/ogg': 'ogg',
+  'audio/mpeg': 'mp3',
+  'audio/mpga': 'mpga',
+  'audio/wav': 'wav',
+  'audio/x-wav': 'wav',
+  'audio/flac': 'flac',
+  'audio/aac': 'aac'
+};
 const imageUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
@@ -116,12 +127,15 @@ app.post('/api/translate', async (req, res) => {
 app.post('/api/voice-message', audioUpload.single('audio'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'No audio received.' });
+    const audioMimeType = req.file.mimetype.split(';')[0].toLowerCase();
+    const audioExtension = audioExtensions[audioMimeType];
+    if (!audioExtension) return res.status(415).json({ error: 'Unsupported audio format. Please update your browser and try again.' });
     const { sessionCode, senderId, targetLang } = req.body;
     const pair = sessionCode ? resolvePair(sessionCode, senderId) : null;
     if (!pair && !targetLang) return res.status(400).json({ error: 'sessionCode or targetLang is required.' });
 
     const form = new FormData();
-    form.append('file', new Blob([req.file.buffer], { type: 'audio/webm' }), 'voice.webm');
+    form.append('file', new Blob([req.file.buffer], { type: audioMimeType }), `voice.${audioExtension}`);
     form.append('model', 'whisper-large-v3-turbo');
     form.append('response_format', 'json'); // no language param: Whisper auto-detects
     const tr = await (await groqFetch('/audio/transcriptions', { method: 'POST', body: form })).json();
@@ -133,7 +147,7 @@ app.post('/api/voice-message', audioUpload.single('audio'), async (req, res) => 
     if (pair) {
       emitMessage(pair.code, {
         id: newId(), type: 'voice', senderId, senderName: pair.sender.name, originalText, translatedText,
-        recipientLanguage, audioUrl: `data:audio/webm;base64,${req.file.buffer.toString('base64')}`, timestamp: Date.now()
+        recipientLanguage, audioUrl: `data:${audioMimeType};base64,${req.file.buffer.toString('base64')}`, timestamp: Date.now()
       });
     }
     res.json({ originalText, translatedText });
