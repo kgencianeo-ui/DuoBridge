@@ -201,10 +201,28 @@ function compressImage(file) {
   });
 }
 function speak(text, lang) {
-  if (!('speechSynthesis' in window)) return toast('Speech synthesis is not supported on this device.');
-  if (!text) return;
-  speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text);
-  const code = codeFor(lang); if (code) u.lang = code; speechSynthesis.speak(u);
+  const synthesis = window.speechSynthesis;
+  if (!synthesis || !window.SpeechSynthesisUtterance) {
+    return toast('Speech is unavailable in this browser. Open the app in Safari or Chrome and enable a phone speech voice.');
+  }
+  if (!text?.trim()) return;
+
+  synthesis.cancel?.();
+  synthesis.resume?.();
+  const u = new SpeechSynthesisUtterance(text);
+  const code = codeFor(lang);
+  if (code) {
+    u.lang = code;
+    const voices = synthesis.getVoices?.() || [];
+    const voice = voices.find(v => v.lang.toLowerCase() === code.toLowerCase())
+      || voices.find(v => v.lang.toLowerCase().startsWith(`${code.toLowerCase()}-`));
+    if (voice) u.voice = voice;
+  }
+  u.onerror = e => {
+    if (e.error === 'interrupted' || e.error === 'canceled') return;
+    toast('No speech voice is available. Enable or download a voice in your phone speech settings, then try Safari or Chrome.');
+  };
+  synthesis.speak(u);
 }
 function audioFilename(blob) {
   const mimeType = blob.type.split(';')[0].toLowerCase();
